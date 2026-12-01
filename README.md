@@ -2,7 +2,7 @@
 
 Daily euro foreign-exchange rates from the European Central Bank (ECB), stored with history and served through a REST API with currency conversion.
 
-> **Status:** work in progress. Database schema and entity are done. The ECB import and the API are next.
+> **Status:** work in progress. Database, entity, repository and ECB client are done. The XML parser, import and API are next.
 
 **Live demo:** _coming soon (Render)._ The free tier sleeps after 15 minutes idle, so the first request can take about a minute.
 
@@ -10,9 +10,9 @@ Daily euro foreign-exchange rates from the European Central Bank (ECB), stored w
 | Feature | Status |
 |---|---|
 | Versioned database schema (Flyway) | Done |
-| `ExchangeRate` entity | Done |
-| Repository and tests | Next |
-| ECB XML client and secure parser | Planned |
+| `ExchangeRate` entity and repository, with tests | Done |
+| ECB HTTP client (timeouts, error mapping) | Done |
+| ECB XML parser (secure, XXE-safe) | Next |
 | Scheduled daily import (idempotent upsert) | Planned |
 | `GET /api/v1/rates/latest`, `/rates/{date}`, `/rates/history` | Planned |
 | `GET /api/v1/convert?from=USD&to=GBP&amount=100` | Planned |
@@ -27,7 +27,7 @@ Package-by-feature, with layers inside each feature:
 ```
 com.hasan.eurorate
 ├── rate/         entity, repository, service, controller, DTOs
-├── ecb/          ECB client, XML parser, import service, scheduler   (planned)
+├── ecb/          ECB client and config done; parser, import, scheduler planned
 ├── conversion/   cross-rate conversion through EUR                    (planned)
 └── common/       error handling, shared config                        (planned)
 ```
@@ -58,6 +58,13 @@ Table `exchange_rate`:
 
 Constraints: `UNIQUE (rate_date, currency)`, `CHECK (rate > 0)`, `CHECK` uppercase 3-letter currency. Index on `(currency, rate_date)` for history and "closest earlier date" queries.
 
+## Configuration
+| Property | Meaning |
+|---|---|
+| `eurorate.ecb.url` | ECB daily XML feed URL |
+| `eurorate.ecb.connect-timeout` | Max time to open the connection (e.g. `5s`) |
+| `eurorate.ecb.read-timeout` | Max time to wait for data (e.g. `10s`) |
+
 ## Run locally
 Requirements: JDK 21.
 
@@ -85,8 +92,8 @@ Run the tests:
 - **Schema drift:** `validate` stops the app at startup if the entity and table differ.
 
 ## Roadmap
-1. Repository with `@DataJpaTest`
-2. ECB client and parser
+1. ~~Repository with `@DataJpaTest`~~ Done
+2. ECB client Done; parser next
 3. Switch to PostgreSQL, then idempotent import and scheduler
 4. REST API and conversion
 5. Docker, CI, Render deploy, Next.js page
