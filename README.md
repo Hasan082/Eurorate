@@ -2,7 +2,7 @@
 
 Daily euro foreign-exchange rates from the European Central Bank (ECB), stored with history and served through a REST API with currency conversion.
 
-> **Status:** work in progress. Database, entity, repository, ECB client, secure XML parser, and the scheduled daily import are done. The REST API and conversion are next.
+> **Status:** work in progress. The data pipeline (ECB import) and the REST API with currency conversion are working. Next: more history (90-day backfill), OpenAPI docs, tests for the service layer, PostgreSQL, and deployment.
 
 **Live demo:** _coming soon (Render)._ The free tier sleeps after 15 minutes idle, so the first request can take about a minute.
 
@@ -14,11 +14,38 @@ Daily euro foreign-exchange rates from the European Central Bank (ECB), stored w
 | ECB HTTP client (timeouts, error mapping) | Done |
 | ECB XML parser (secure, XXE-safe, tested) | Done |
 | Daily import (idempotent, insert-if-absent) with startup catch-up | Done |
-| `GET /api/v1/rates/latest`, `/rates/{date}`, `/rates/history` | Next |
-| `GET /api/v1/convert?from=USD&to=GBP&amount=100` | Planned |
+| `GET /api/v1/rates/latest`, `/rates/{date}`, `/rates/history` | Done |
+| `GET /api/v1/convert?from=USD&to=GBP&amount=100` | Done |
+| Consistent JSON errors (RFC 9457 `ProblemDetail`) | Done |
+| 90-day history backfill | Planned |
+| OpenAPI / Swagger docs | Planned |
+| Tests for client, import, service and controllers | Planned |
 | PostgreSQL + Testcontainers (before deploy) | Planned |
 | Docker, CI, Render deploy | Planned |
 | Next.js converter page | Planned |
+
+## API
+All endpoints are `GET` only: the data can only change through the ECB import.
+
+| Endpoint | Description |
+|---|---|
+| `/api/v1/rates/latest` | Rates for the newest stored date |
+| `/api/v1/rates/{date}` | Rates for `yyyy-MM-dd`. On weekends and holidays the closest **earlier** date is used |
+| `/api/v1/rates/history?currency=USD&from=2026-11-01&to=2026-12-31&page=0&size=30` | One currency over a date range, newest first, paged (page size capped at 100) |
+| `/api/v1/convert?from=USD&to=GBP&amount=100` | Converts an amount. Optional `&date=yyyy-MM-dd` |
+
+Notes:
+- Rates are **units of currency per 1 EUR**. `EUR` itself is treated as 1.
+- `/rates/latest` and `/rates/{date}` return `base`, `requestedDate` (null for latest), `date` (the day the data is really from), and a `rates` map.
+- `/convert` returns `from`, `to`, `amount`, `rate`, `result` (2 decimals, banker's rounding), and `date`.
+- Conversion uses `BigDecimal` and one division, so rounding happens once.
+
+Errors use the standard `ProblemDetail` JSON (`status`, `title`, `detail`):
+| Status | When |
+|---|---|
+| 400 | Missing or invalid parameter, bad date format, invalid currency code, amount ≤ 0 or too large, `from` after `to` |
+| 404 | No stored rates for the requested date or currency |
+| 500 | Unexpected error (details are logged, never returned) |
 
 ## Tech stack
 Java 21, Spring Boot 4.2, Spring Data JPA, Flyway, Bean Validation, Actuator, H2 (in-memory, PostgreSQL mode) for local development. PostgreSQL is planned before the first deploy.
@@ -30,8 +57,8 @@ Package-by-feature, with layers inside each feature:
 com.hasan.eurorate
 ├── rate/         entity, repository, service, controller, DTOs
 ├── ecb/          ECB client, XML parser, import service, scheduler
-├── conversion/   cross-rate conversion through EUR                    (planned)
-└── common/       clock and scheduling config; error handling planned
+├── conversion/   cross-rate conversion through EUR
+└── common/       clock, scheduling, currency-code validation, error handling
 ```
 
 ```mermaid
@@ -44,7 +71,7 @@ flowchart LR
     API --> CV[ConversionService] --> RS
 ```
 
-`ecb → rate ← conversion`: the `rate` feature knows nothing about the ECB, so the data source can be replaced.
+`ecb → rate ← conversion`: the `rate` feature knows nothing about the ECB, so the data source can be replaced. `conversion` only talks to `RateService`, never to the database.
 
 ## How the import works
 1. On startup and on weekdays at 16:30 Central European time (the ECB publishes at about 16:00 CET), the scheduler calls `RateImportService`.
@@ -82,9 +109,10 @@ Requirements: JDK 21.
 ./mvnw spring-boot:run
 ```
 - App: http://localhost:8080
+- Try it: http://localhost:8080/api/v1/rates/latest
 - Health: http://localhost:8080/actuator/health
 - H2 console: http://localhost:8080/h2-console (JDBC URL `jdbc:h2:mem:euroratedb`, user `eurorate`)
-- On startup the app imports the latest ECB rates (about 29 currencies). H2 is in-memory, so data is reloaded on every start.
+- On startup the app imports the latest ECB rates (about 29 currencies). H2 is in-memory, so data is reloaded on every start and only the newest day is present until the backfill is added.
 - Optional: set `DB_PASSWORD`. A local-only default is used otherwise.
 
 Run the tests:
@@ -99,6 +127,8 @@ Run the tests:
 - **Bad rates (zero, negative, wrong case):** rejected by the parser and, as a second layer, by database `CHECK` constraints.
 - **Duplicate imports:** the import skips a date that is already stored, and the unique key is the backstop if two runs race.
 - **Weekends and holidays:** the ECB publishes no rate, so the import skips and lookups fall back to the closest earlier date and say which date was used.
+- **Bad API input:** validated and answered with a clear 400; huge page sizes and huge amounts are capped.
+- **Rounding errors in money:** `BigDecimal` only, with banker's rounding and a single division.
 - **Two app instances run the job at once:** one fails on the unique key and is logged; a proper lock comes before production.
 - **Schema drift:** `validate` stops the app at startup if the entity and table differ.
 - **H2 differs from PostgreSQL:** the import uses portable queries only, and real PostgreSQL tests come before the deploy.
@@ -107,13 +137,15 @@ Run the tests:
 1. ~~Repository with `@DataJpaTest`~~ Done
 2. ~~ECB client and secure XML parser~~ Done
 3. ~~Scheduled import with startup catch-up~~ Done
-4. REST API and conversion
-5. PostgreSQL + Testcontainers, Docker, CI, Render deploy, Next.js page
+4. ~~REST API, conversion and error handling~~ Done
+5. 90-day backfill, OpenAPI docs, more tests
+6. PostgreSQL + Testcontainers, Docker, CI, Render deploy, Next.js page
 
 ## Demo script (for buyers)
 1. Open `/api/v1/rates/latest` to see today's rates.
-2. Convert 100 USD to GBP with `/api/v1/convert`.
-3. Ask for a weekend date and see the fallback.
+2. Convert 100 USD to GBP with `/api/v1/convert?from=USD&to=GBP&amount=100`.
+3. Ask for a weekend date and see the fallback in `requestedDate` and `date`.
+4. Send a wrong request (for example `currency=US`) and see the clean 400 error.
 
 ## Author
 Md Hasanuzzaman, `hasan082` on GitHub.
