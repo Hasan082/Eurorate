@@ -1,5 +1,6 @@
 package com.hasan.eurorate.ecb;
 
+import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+@Component
 public class EcbXmlParser {
     private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
 
@@ -61,9 +63,9 @@ public class EcbXmlParser {
                 }
                 found = cube;
             }
-            if (found == null) {
-                throw new EcbParseException("Could not find Cube element");
-            }
+        }
+        if (found == null) {
+            throw new EcbParseException("Could not find Cube element");
         }
         return found;
     }
@@ -81,10 +83,10 @@ public class EcbXmlParser {
         NodeList children = dateCube.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node node = children.item(i);
-            if (node instanceof Element cube && "Cube".equals(cube.getNodeName())) {
+            if (node instanceof Element cube && "Cube".equals(cube.getLocalName())) {
                 String currency = cube.getAttribute("currency");
                 if (!CURRENCY_CODE.matcher(currency).matches()) {
-                    throw new EcbParseException("Invalid currency code: " + currency);
+                    throw new EcbParseException("Invalid currency code in ECB XML");
                 }
                 BigDecimal rate = parseRate(currency, cube.getAttribute("rate"));
                 if (rates.putIfAbsent(currency, rate) != null) {
