@@ -1,5 +1,7 @@
 package com.hasan.eurorate.rate;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDate;
@@ -11,4 +13,10 @@ public interface ExchangeRateRepository extends JpaRepository<ExchangeRate, Long
         Optional<ExchangeRate> findByRateDateAndCurrency(LocalDate rateDate, String currency);
         Optional<ExchangeRate> findFirstByCurrencyAndRateDateLessThanEqualOrderByRateDateDesc(String currency, LocalDate rateDate);
         boolean existsByRateDate(LocalDate rateDate);
+
+        Optional<ExchangeRate> findFirstByOrderByRateDateDesc();
+        Optional<ExchangeRate> findFirstByRateDateLessThanEqualOrderByRateDateDesc(LocalDate rateDate);
+        Page<ExchangeRate> findByCurrencyAndRateDateBetween(
+                String currency, LocalDate from, LocalDate to, Pageable pageable
+                );
 }
