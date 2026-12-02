@@ -14,6 +14,6 @@ public class EcbClientConfig {
         factory.setConnectTimeout(properties.connectTimeout());
         factory.setReadTimeout(properties.readTimeout());
         return builder.requestFactory(factory).build();
-    };
+    }
 
 }

@@ -7,27 +7,27 @@ import org.springframework.web.client.RestClientException;
 
 @Component
 public class EcbClient {
-    private final RestClient restClient;
+    private final RestClient ecbRestClient;
     private final EcbProperties ecbProperties;
 
-    public EcbClient(RestClient restClient, EcbProperties ecbProperties) {
-        this.restClient = restClient;
+    public EcbClient(RestClient ecbRestClient, EcbProperties ecbProperties) {
+        this.ecbRestClient = ecbRestClient;
         this.ecbProperties = ecbProperties;
     }
 
     public String fetchDailyXml(){
         String body;
         try{
-            body = restClient.get()
+            body = ecbRestClient.get()
                     .uri(ecbProperties.url())
                     .accept(MediaType.APPLICATION_XML, MediaType.TEXT_XML)
                     .retrieve()
                     .body(String.class);
         }catch (RestClientException e){
-            throw new EcbUnavailableException(e.getMessage());
+            throw new EcbUnavailableException("Could not fetch ECB rates", e);
         }
         if (body == null || body.isBlank()){
-            throw new EcbUnavailableException("No data found");
+            throw new EcbUnavailableException("ECB returned an empty response");
         }
         return body;
     }
