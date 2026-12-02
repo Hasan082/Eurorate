@@ -10,4 +10,5 @@ public interface ExchangeRateRepository extends JpaRepository<ExchangeRate, Long
         List<ExchangeRate> findByRateDateOrderByCurrencyAsc(LocalDate rateDate);
         Optional<ExchangeRate> findByRateDateAndCurrency(LocalDate rateDate, String currency);
         Optional<ExchangeRate> findFirstByCurrencyAndRateDateLessThanEqualOrderByRateDateDesc(String currency, LocalDate rateDate);
+        boolean existsByRateDate(LocalDate rateDate);
 }
