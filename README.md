@@ -2,7 +2,7 @@
 
 Daily euro foreign-exchange rates from the European Central Bank (ECB), stored with history and served through a REST API with currency conversion.
 
-> **Status:** work in progress. Database, entity, repository and ECB client are done. The XML parser, import and API are next.
+> **Status:** work in progress. Database, entity, repository, ECB client and secure XML parser are done. The PostgreSQL switch, import and API are next.
 
 **Live demo:** _coming soon (Render)._ The free tier sleeps after 15 minutes idle, so the first request can take about a minute.
 
@@ -12,7 +12,8 @@ Daily euro foreign-exchange rates from the European Central Bank (ECB), stored w
 | Versioned database schema (Flyway) | Done |
 | `ExchangeRate` entity and repository, with tests | Done |
 | ECB HTTP client (timeouts, error mapping) | Done |
-| ECB XML parser (secure, XXE-safe) | Next |
+| ECB XML parser (secure, XXE-safe, tested) | Done |
+| PostgreSQL via Docker Compose | Next |
 | Scheduled daily import (idempotent upsert) | Planned |
 | `GET /api/v1/rates/latest`, `/rates/{date}`, `/rates/history` | Planned |
 | `GET /api/v1/convert?from=USD&to=GBP&amount=100` | Planned |
@@ -27,7 +28,7 @@ Package-by-feature, with layers inside each feature:
 ```
 com.hasan.eurorate
 ├── rate/         entity, repository, service, controller, DTOs
-├── ecb/          ECB client and config done; parser, import, scheduler planned
+├── ecb/          ECB client, config and XML parser done; import, scheduler planned
 ├── conversion/   cross-rate conversion through EUR                    (planned)
 └── common/       error handling, shared config                        (planned)
 ```
@@ -83,9 +84,9 @@ Run the tests:
 
 ## What can go wrong
 - **ECB is down, slow, or returns non-XML:** use timeouts, keep the last good data, and report a clear error.
-- **The XML format changes:** the parser fails loudly and tests use a saved sample file.
-- **Malicious XML (XXE):** DTDs and external entities are disabled in the parser.
-- **Bad rates (zero, negative, wrong case):** rejected by database `CHECK` constraints.
+- **The XML format changes:** the parser fails loudly with a clear error, and tests use a saved sample file.
+- **Malicious XML (XXE):** DOCTYPE declarations are rejected by the parser, and a test proves it.
+- **Bad rates (zero, negative, wrong case):** rejected by the parser and, as a second layer, by database `CHECK` constraints.
 - **Duplicate imports:** the unique key plus an upsert makes the daily job safe to run twice.
 - **Weekends and holidays:** the ECB publishes no rate, so lookups fall back to the closest earlier date and say which date was used.
 - **Two app instances run the job at once:** to be handled before production.
@@ -93,7 +94,7 @@ Run the tests:
 
 ## Roadmap
 1. ~~Repository with `@DataJpaTest`~~ Done
-2. ECB client Done; parser next
+2. ~~ECB client and secure XML parser~~ Done
 3. Switch to PostgreSQL, then idempotent import and scheduler
 4. REST API and conversion
 5. Docker, CI, Render deploy, Next.js page
