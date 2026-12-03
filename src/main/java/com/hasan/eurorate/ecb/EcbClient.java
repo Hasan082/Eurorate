@@ -16,10 +16,18 @@ public class EcbClient {
     }
 
     public String fetchDailyXml(){
+        return fetchXml(ecbProperties.url());
+    }
+
+    public String fetchLast90DaysXml(){
+        return fetchXml(ecbProperties.historyUrl());
+    }
+
+    public String fetchXml(String url){
         String body;
         try{
             body = ecbRestClient.get()
-                    .uri(ecbProperties.url())
+                    .uri(url)
                     .accept(MediaType.APPLICATION_XML, MediaType.TEXT_XML)
                     .retrieve()
                     .body(String.class);
@@ -31,7 +39,5 @@ public class EcbClient {
         }
         return body;
     }
-
-
 
 }

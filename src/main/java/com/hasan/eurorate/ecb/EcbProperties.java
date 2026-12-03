@@ -12,6 +12,7 @@ import java.time.Duration;
 @Validated
 public record EcbProperties(
         @NotBlank String url,
+        @NotBlank String historyUrl,
         @NotNull Duration connectTimeout,
         @NotNull Duration readTimeout
 ) {
