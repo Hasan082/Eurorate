@@ -128,7 +128,6 @@ Hosted on Render (app) and Neon (PostgreSQL).
 ---
 
 ## 🏗️ Architecture
-
 Package by feature:
 
 ```
@@ -138,6 +137,16 @@ com.hasan.eurorate
 ├── conversion/  ConversionService, ConversionController, ConversionResponse
 └── common/      Clock, scheduling, OpenAPI config, global exception handler, currency codes
 ```
+```mermaid
+flowchart LR
+    S[Scheduler] --> I[RateImportService]
+    I --> C[EcbClient]
+    I --> P[EcbXmlParser]
+    I --> R[(exchange_rate)]
+    API[REST controllers] --> RS[RateService] --> R
+    API --> CV[ConversionService] --> RS
+```
+
 
 Dependency direction: `ecb -> rate <- conversion`. The conversion feature only uses `RateService`, never the repository.
 
