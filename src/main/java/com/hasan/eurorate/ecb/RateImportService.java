@@ -29,23 +29,35 @@ public class RateImportService {
         this.clock = clock;
     }
 
-    public int importLatest(){
+    public int importLatest() {
         EcbSnapshot snapshot = parser.parse(ecbClient.fetchDailyXml());
 
-        if (repository.existsByRateDate(snapshot.date())){
-            log.info("Rates for {} already stored, skipping", snapshot.date());
+        return store(snapshot, Instant.now(clock));
+    }
+
+    public  int backfillHistory(){
+        List<EcbSnapshot> snapshots = parser.parseAll(ecbClient.fetchLast90DaysXml());
+        Instant now = Instant.now(clock);
+        int inserted = 0;
+        for  (EcbSnapshot snapshot : snapshots) {
+            inserted += store(snapshot, now);
+        }
+        log.info("Backfill finished: {} dates in file, {} rows inserted", snapshots.size(), inserted);
+        return inserted;
+    }
+
+
+    private int store(EcbSnapshot snapshot, Instant fetchedAt) {
+        if (repository.existsByRateDate(snapshot.date())) {
+            log.debug("Rates for {} already stored, skipping", snapshot.date());
             return 0;
         }
 
-        Instant fetchedAt = Instant.now(clock);
         List<ExchangeRate> rows = snapshot.rates().entrySet().stream()
-                .map(e->new ExchangeRate(snapshot.date(), e.getKey(), e.getValue(),fetchedAt)).toList();
+                .map(e -> new ExchangeRate(snapshot.date(), e.getKey(), e.getValue(), fetchedAt)).toList();
         repository.saveAll(rows);
         log.info("Imported {} rates for {}", rows.size(), snapshot.date());
         return rows.size();
     }
-
-
-
 
 }
