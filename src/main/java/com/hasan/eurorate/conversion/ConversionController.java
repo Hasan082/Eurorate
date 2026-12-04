@@ -1,9 +1,6 @@
 package com.hasan.eurorate.conversion;
 
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -17,6 +14,7 @@ public class ConversionController {
         this.conversionService = conversionService;
     }
 
+    @GetMapping
     public ConversionResponse convert(
             @RequestParam BigDecimal amount,
             @RequestParam String from,
