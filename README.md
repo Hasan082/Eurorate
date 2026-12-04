@@ -1,7 +1,7 @@
 # EuroRate
 
 A small, production-minded REST API for **European Central Bank (ECB) euro foreign exchange reference rates**.
-It imports rates from the ECB, stores them in PostgreSQL, and serves latest rates, historical rates, and currency conversion.
+It imports rates from the ECB, stores them in PostgreSQL, and serves latest rates, historical rates, and currency conversion, with interactive Swagger documentation.
 
 Project 1 of 20 in my Spring Boot portfolio.
 
@@ -11,11 +11,12 @@ Project 1 of 20 in my Spring Boot portfolio.
 - REST API (latest, by date, history, convert): done
 - Error handling (RFC 7807 `ProblemDetail`): done
 - PostgreSQL + Flyway: done
-- OpenAPI/Swagger, Docker, CI, deploy: planned
+- OpenAPI / Swagger UI: done
+- Dockerfile, CI, deployment: planned
 
 ## Tech stack
 
-Java 21, Spring Boot 4.2, Spring Web MVC, Spring Data JPA, PostgreSQL 17, Flyway, Maven.
+Java 21, Spring Boot 4.2, Spring Web MVC, Spring Data JPA, PostgreSQL 17, Flyway, springdoc-openapi, Maven.
 
 ## Features
 
@@ -27,8 +28,9 @@ Java 21, Spring Boot 4.2, Spring Web MVC, Spring Data JPA, PostgreSQL 17, Flyway
 | Idempotent | A date already stored is skipped, so restarts never duplicate data |
 | Latest / by date | If the date has no rates (weekend, holiday), the closest earlier date is returned |
 | History | Per currency, date range, paged, newest first, page size capped at 100 |
-| Conversion | Any currency to any currency via EUR, `BigDecimal`, 2 decimals |
+| Conversion | Any currency to any currency via EUR, `BigDecimal`, 2 decimals, latest stored rates |
 | Errors | Consistent `ProblemDetail` JSON for 400 / 404 / 500 |
+| API docs | Swagger UI at `/docs`, OpenAPI JSON at `/v3/api-docs` |
 
 ## API
 
@@ -37,9 +39,9 @@ Base path: `/api/v1`. All endpoints are `GET`.
 | Endpoint | Description |
 |---|---|
 | `/rates/latest` | Latest stored rates |
-| `/rates/{date}` | Rates for a date (`yyyy-MM-dd`); falls back to the closest earlier date and returns both `requestedDate` and `date` |
-| `/rates/history?currency=USD&from=2026-10-01&to=2026-12-04&page=0&size=10` | Paged history for one currency |
-| `/convert?amount=100&from=EUR&to=USD` | Convert an amount |
+| `/rates/{date}` | Rates for a date (`yyyy-MM-dd`); falls back to the closest earlier date and returns both `requestDate` and `date` |
+| `/rates/history?currency=USD&from=2026-10-01&to=2026-12-04&page=0&size=10` | Paged history for one currency (default size 10, max 100) |
+| `/convert?amount=100&from=EUR&to=USD` | Convert an amount using the latest rates |
 
 Examples:
 
@@ -50,16 +52,28 @@ curl "http://localhost:8080/api/v1/rates/history?currency=USD&from=2026-10-01&to
 curl "http://localhost:8080/api/v1/convert?amount=100&from=EUR&to=USD"
 ```
 
+Conversion formula: `result = amount × rate(to) ÷ rate(from)`, with `EUR = 1`, rounded `HALF_EVEN` to 2 decimals.
+Amount must be greater than 0 and at most 1,000,000,000.
+
 Error example (404):
 
 ```json
 {
-  "type": "about:blank",
-  "title": "Not Found",
+  "detail": "No rates on or before 2020-01-01",
   "status": 404,
-  "detail": "No rates found on or before 2020-01-01"
+  "title": "Not Found"
 }
 ```
+
+## API documentation (Swagger)
+
+With the app running:
+
+- Swagger UI: http://localhost:8080/docs
+- OpenAPI JSON: http://localhost:8080/v3/api-docs
+
+Use "Try it out" on any endpoint. The UI path is set by `springdoc.swagger-ui.path` in `application.properties`.
+To disable the docs in production, set `springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`.
 
 ## Architecture
 
@@ -69,8 +83,8 @@ Package by feature:
 com.hasan.eurorate
 ├── rate/        entity, repository, RateService, RateController, DTOs
 ├── ecb/         ECB client, XML parser, import service, scheduler
-├── conversion/  ConversionService, ConversionController
-└── common/      Clock, scheduling config, global exception handler, currency codes
+├── conversion/  ConversionService, ConversionController, ConversionResponse
+└── common/      Clock, scheduling, OpenAPI config, global exception handler, currency codes
 ```
 
 Dependency direction: `ecb -> rate <- conversion`. The conversion feature only uses `RateService`, never the repository.
@@ -126,6 +140,7 @@ Never commit real passwords. The password comes from an environment variable.
 | `eurorate.import.enabled` | Turn the scheduler on/off (tests set `false`) | `true` |
 | `eurorate.import.cron` | Daily import cron | `0 30 16 * * MON-FRI` |
 | `eurorate.import.backfill-on-startup` | Backfill on startup | `true` |
+| `springdoc.swagger-ui.path` | Swagger UI address | `/docs` |
 
 Any property can be overridden with an environment variable, for example `EURORATE_IMPORT_BACKFILL_ON_STARTUP=false`.
 
@@ -149,8 +164,8 @@ Run tests:
 
 ## Security
 
-- **XML parsing (XXE):** DOCTYPE disallowed, secure processing on, no external DTD/schema, no XInclude, no entity expansion. Covered by a test that feeds a malicious DOCTYPE.
-- **Input checks:** currency codes validated (`[A-Z]{3}`), rates must be positive, at most 400 dates per file, duplicate dates and currencies rejected.
+- **XML parsing (XXE):** DOCTYPE disallowed, secure processing on, no external DTD/schema, no XInclude, no entity expansion. Covered by a test with a malicious DOCTYPE.
+- **Input checks:** currency codes validated (`[A-Z]{3}`), rates must be positive, at most 400 dates per file, duplicate dates and currencies rejected, conversion amount limited.
 - **No raw input in error messages.**
 - **Money:** `BigDecimal` only, never `double`.
 - **Read-only API:** only `GET` endpoints; history page size capped at 100.
@@ -168,23 +183,26 @@ Run tests:
 | Two instances run together | Unique key prevents duplicates (one may log an error). A scheduler lock is needed before multi-instance production |
 | Long downtime | Run once with `backfill-on-startup=true` (covers up to 90 days) |
 | Weekend/holiday date requested | Closest earlier date returned, both dates shown |
+| Unknown currency or bad amount in `/convert` | 404 or 400 with a clear message |
+| Very large page size | Capped at 100 |
 
 ## Tests
 
 - Secure XML parser: sample file and XXE rejection.
 - Application context and repository tests (PostgreSQL).
-- Planned: `EcbClient` (MockRestServiceServer), `RateImportService`, service and controller tests, Testcontainers.
+- Planned: `EcbClient` (MockRestServiceServer), `RateImportService`, `ConversionService`, controller tests, Testcontainers.
 
 ## Roadmap
 
-- [ ] OpenAPI / Swagger UI
-- [ ] More tests (client, import, controller)
+- [x] OpenAPI / Swagger UI
+- [ ] More tests (client, import, conversion, controllers)
 - [ ] Dockerfile and `docker-compose`
 - [ ] GitHub Actions CI
-- [ ] Deploy (Render) and demo link
+- [ ] Deploy (Render) and live demo link
+- [ ] Rate limiting
 - [ ] Scheduler lock for multiple instances, retry for failed daily import
 - [ ] Next.js demo page
 
 ## Demo
 
-Live demo and Swagger UI link: coming after deployment.
+Live demo and Swagger link: coming after deployment.
